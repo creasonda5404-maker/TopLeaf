@@ -1,0 +1,66 @@
+name: Release
+
+# Release assets are built ONLY by this workflow, from a reviewed tagged commit on main.
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: write       # create the GitHub Release
+      id-token: write       # sign the build provenance attestation
+      attestations: write   # store the attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag must match the version in the source
+        shell: powershell
+        run: |
+          $tag = '${{ github.ref_name }}'.TrimStart('v')
+          $app = Select-String -Path src\App\Program.cs -Pattern 'Version = "([^"]+)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $setup = Select-String -Path installer\Setup.cs -Pattern 'Version = "([^"]+)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          if ($tag -ne $app -or $tag -ne $setup) { throw "tag $tag != app $app / setup $setup" }
+
+      - name: Build and unit tests
+        shell: powershell
+        run: .\build.ps1 -RunTests
+
+      - name: Privacy and secret audit
+        shell: powershell
+        run: .\tools\privacy-audit.ps1
+
+      - name: Installer test
+        shell: powershell
+        run: .\tests\install-test.ps1
+
+      - name: Microsoft Defender scan (where available on the runner)
+        shell: powershell
+        continue-on-error: true
+        run: |
+          $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          if (Test-Path $mp) { & $mp -Scan -ScanType 3 -File "$PWD\dist" -DisableRemediation; "exit $LASTEXITCODE" } else { 'Defender command line not available on this runner' }
+
+      - name: Checksums
+        shell: powershell
+        run: .\tools\checksums.ps1 -Files dist\TopLeaf-Setup.exe -Out dist\SHA256SUMS.txt
+
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/TopLeaf-Setup.exe
+
+      - name: Create GitHub Release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "See CHANGELOG.md. Verify your download: compare its SHA-256 with SHA256SUMS.txt, or run ``gh attestation verify TopLeaf-Setup.exe --repo ${{ github.repository }}``. The installer is not code-signed yet, so Windows SmartScreen may warn; see the README."
+          gh release create '${{ github.ref_name }}' dist\TopLeaf-Setup.exe dist\SHA256SUMS.txt --title "TopLeaf ${{ github.ref_name }}" --notes $notes --verify-tag

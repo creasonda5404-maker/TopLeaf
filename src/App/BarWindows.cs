@@ -1,0 +1,451 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using TopLeaf.Core;
+
+namespace TopLeaf.App
+{
+    internal enum PanelKind { None, Calendar, Battery, Network, Volume, Notifications }
+
+    /// <summary>
+    /// One side of the bar on a display: clock and date on the left, status icons on the right. Text and icons sit
+    /// directly on the bar (no container). The window is exactly the size of its group, so it never covers anything
+    /// else; a near-invisible fill makes the whole group clickable, and a soft highlight appears only on hover.
+    /// </summary>
+    internal sealed class CapsuleWindow : TopWindow
+    {
+        private readonly Controller _c;
+        private readonly DisplayBar _bar;
+        public readonly bool IsLeft;
+        private readonly Grid _root;
+        private readonly Border _hover;
+        private readonly StackPanel _row;
+        private readonly TranslateTransform _shift = new TranslateTransform();
+        private ResourceDictionary _tone;
+        // left
+        private TextBlock _time, _date;
+        // right
+        private Border _battItem, _netItem, _volItem, _bellItem;
+        private BatteryIcon _batt;
+        private TextBlock _pct, _vol, _bell, _badgeText;
+        private WifiIcon _wifi;
+        private EthernetIcon _eth;
+        private Border _badge;
+        private int _level;
+        public bool Hovered { get; private set; }
+
+        public CapsuleWindow(Controller c, DisplayBar bar, bool left)
+        {
+            _c = c; _bar = bar; IsLeft = left;
+            Title = "TopLeaf|" + (left ? "left" : "right") + "|" + bar.Display.Name;
+            _root = new Grid { SnapsToDevicePixels = true };
+            _root.SetResourceReference(Panel.BackgroundProperty, "HitFill");
+            _hover = new Border { CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 3, 0, 3), Background = Brushes.Transparent, IsHitTestVisible = false };
+            _row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right, RenderTransform = _shift };
+            _root.Children.Add(_hover);
+            _root.Children.Add(_row);
+            Content = _root;
+            if (left) BuildLeft(); else BuildRight();
+            _root.MouseEnter += (s, e) => { Hovered = true; _bar.HoverChanged(); };
+            _root.MouseLeave += (s, e) => { Hovered = false; _hover.Background = Brushes.Transparent; _bar.HoverChanged(); };
+        }
+
+        /// <summary>Per-display colours (dark text on light wallpaper or the reverse).</summary>
+        public void ApplyTone(ResourceDictionary tone, bool halo, bool darkText)
+        {
+            if (_tone != null) Resources.MergedDictionaries.Remove(_tone);
+            _tone = tone;
+            Resources.MergedDictionaries.Add(tone);
+            // A soft glyph halo only when the wallpaper would make plain text hard to read; never a background box.
+            _row.Effect = halo ? new System.Windows.Media.Effects.DropShadowEffect
+            {
+                ShadowDepth = 0, BlurRadius = 6, Opacity = 0.55,
+                Color = darkText ? Colors.White : Colors.Black, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
+            } : null;
+            Refresh();
+        }
+
+        /// <summary>Moves the content up/down (DIP) so it shares a centre line with the islands on this display.</summary>
+        public void SetVerticalShift(double dip) { _shift.Y = dip; _hover.RenderTransform = new TranslateTransform(0, dip); }
+
+        private void BuildLeft()
+        {
+            _row.Margin = new Thickness(9, 0, 9, 0);
+            _time = Ui.Text("", 14.5, "Text", FontWeights.SemiBold);
+            _time.FontFamily = Ui.DisplayFont;
+            _date = Ui.Text("", 13.5, "Muted");
+            _date.Margin = new Thickness(9, 0, 0, 0);
+            _row.Children.Add(_time);
+            _row.Children.Add(_date);
+            _root.Cursor = Cursors.Hand;
+            _root.MouseEnter += (s, e) => _hover.SetResourceReference(Border.BackgroundProperty, "HoverFill");
+            _root.MouseLeftButtonUp += (s, e) => _c.TogglePanel(_bar, PanelKind.Calendar, Px);
+            System.Windows.Automation.AutomationProperties.SetName(_root, "Clock and calendar");
+        }
+
+        private Border Item(UIElement content, PanelKind kind, string name)
+        {
+            var b = new Border { Child = content, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(1, 3, 1, 3), CornerRadius = new CornerRadius(8), MinWidth = 30, Cursor = Cursors.Hand };
+            b.SetResourceReference(Border.BackgroundProperty, "HitFill");
+            b.MouseEnter += (s, e) => b.SetResourceReference(Border.BackgroundProperty, "HoverFill");
+            b.MouseLeave += (s, e) => b.SetResourceReference(Border.BackgroundProperty, "HitFill");
+            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; _c.TogglePanel(_bar, kind, Px); };
+            System.Windows.Automation.AutomationProperties.SetName(b, name);
+            return b;
+        }
+
+        private void BuildRight()
+        {
+            _row.Margin = new Thickness(3, 0, 3, 0);
+            var netGrid = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            _wifi = new WifiIcon();
+            _eth = new EthernetIcon();
+            netGrid.Children.Add(_wifi);
+            netGrid.Children.Add(_eth);
+            _netItem = Item(netGrid, PanelKind.Network, "Network");
+
+            _vol = Ui.Glyph("", 14.5, "Text");
+            _volItem = Item(_vol, PanelKind.Volume, "Volume");
+
+            var battRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _pct = Ui.Text("", 13, "Text", FontWeights.Medium);
+            _pct.Margin = new Thickness(0, 0, 6, 0);
+            _batt = new BatteryIcon();
+            battRow.Children.Add(_pct);
+            battRow.Children.Add(_batt);
+            _battItem = Item(battRow, PanelKind.Battery, "Battery");
+
+            var bellGrid = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            _bell = Ui.Glyph("", 14.5, "Text");
+            _badgeText = new TextBlock { FontSize = 8.5, FontWeight = FontWeights.Bold, FontFamily = Ui.Font, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            _badgeText.SetResourceReference(TextBlock.ForegroundProperty, "OnAccent");
+            _badge = new Border { MinWidth = 12, Height = 12, CornerRadius = new CornerRadius(6), Padding = new Thickness(3, 0, 3, 0), Child = _badgeText,
+                                  HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -5, -7, 0), Visibility = Visibility.Collapsed };
+            _badge.SetResourceReference(Border.BackgroundProperty, "Badge");
+            bellGrid.Children.Add(_bell);
+            bellGrid.Children.Add(_badge);
+            _bellItem = Item(bellGrid, PanelKind.Notifications, "Notifications");
+
+            // network, volume, battery, notifications (left to right)
+            _row.Children.Add(_netItem);
+            _row.Children.Add(_volItem);
+            _row.Children.Add(_battItem);
+            _row.Children.Add(_bellItem);
+        }
+
+        private Brush Res(string key) { return (Brush)FindResource(key); }
+
+        // ------------------------------------------------------------------ content
+
+        public void Refresh()
+        {
+            AppSettings s = _c.Settings;
+            if (IsLeft)
+            {
+                DateTime now = _c.LocalNow;
+                CultureInfo cu = CultureInfo.CurrentCulture;
+                string t = TimeText.Time(now, s.Use24h, s.ShowSeconds, s.ShowAmPm, cu);
+                if (_time.Text != t) _time.Text = t;
+                string d = TimeText.Date(now, cu);
+                if (_date.Text != d) _date.Text = d;
+                System.Windows.Automation.AutomationProperties.SetHelpText(_root, TimeText.LongDate(now, cu) + ", " + t);
+                return;
+            }
+            BatteryView b = _c.Battery;
+            bool hideBatt = b != null && !b.HasBattery && s.NoBattery == "Hide";
+            _battItem.Visibility = b == null || hideBatt ? Visibility.Collapsed : Visibility.Visible;
+            if (b != null)
+            {
+                _batt.Percent = b.Percent; _batt.Charging = b.Kind == PowerKind.Charging; _batt.Low = b.Low; _batt.Critical = b.Critical;
+                _batt.Saver = b.Saver; _batt.AcOnly = !b.HasBattery; _batt.Unknown = b.Kind == PowerKind.Unknown;
+                _batt.Stroke = Res("Text"); _batt.Fill = Res("Text"); _batt.LowFill = Res("Warn");
+                _batt.CriticalFill = Res("Danger"); _batt.ChargeFill = Res("Sage"); _batt.SaverFill = Res("Gold");
+                _batt.Background = Brushes.Transparent;
+                _batt.Redraw();
+                _battItem.ToolTip = b.Description;
+                System.Windows.Automation.AutomationProperties.SetHelpText(_battItem, b.Description);
+                if (_pct.Text != b.Label) _pct.Text = b.Label;
+            }
+            NetView n = _c.Net;
+            if (n != null)
+            {
+                bool eth = n.Kind == NetKind.Ethernet;
+                _eth.Visibility = eth ? Visibility.Visible : Visibility.Collapsed;
+                _eth.NoInternet = n.Level != Connectivity.Internet;
+                _eth.Stroke = Res("Text");
+                _eth.Redraw();
+                _wifi.Visibility = eth ? Visibility.Collapsed : Visibility.Visible;
+                _wifi.Disconnected = !n.Connected;
+                _wifi.NoInternet = n.Connected && n.Level != Connectivity.Internet;
+                _wifi.Lit = n.Bars.HasValue ? (int)Math.Ceiling(n.Bars.Value * 3 / 5.0) : 3;
+                _wifi.Stroke = Res("Text");
+                _wifi.Redraw();
+                _netItem.ToolTip = n.Description;
+                System.Windows.Automation.AutomationProperties.SetHelpText(_netItem, n.Description);
+            }
+            VolumeView v = _c.Volume;
+            if (v != null)
+            {
+                if (_vol.Text != v.Glyph) _vol.Text = v.Glyph;
+                _volItem.ToolTip = v.Description;
+                _volItem.Opacity = v.Available ? 1 : 0.5;
+            }
+            int unread = _c.Notes.Unread;
+            _badge.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _badgeText.Text = unread > 9 ? "9+" : unread.ToString();
+            _bell.Text = _c.Notes.DoNotDisturb ? "" : ""; // moon while Do Not Disturb is on
+            _bellItem.ToolTip = (_c.Notes.DoNotDisturb ? "Do not disturb · " : "") + (unread == 0 ? "No new notifications" : unread + " new notification" + (unread == 1 ? "" : "s"));
+        }
+
+        /// <summary>Content levels from most to least detailed, starting at <paramref name="start"/>; returns DIP widths.</summary>
+        public List<double> MeasureLevels(int start, out int count)
+        {
+            var w = new List<double>();
+            count = IsLeft ? 2 : 4;
+            int keep = _level;
+            for (int i = start; i < count; i++)
+            {
+                ApplyLevel(i);
+                _row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                w.Add(Math.Ceiling(_row.DesiredSize.Width) + 2);
+            }
+            ApplyLevel(keep);
+            return w;
+        }
+
+        /// <summary>
+        /// Narrow displays drop secondary items before anything could collide; icons are never shrunk.
+        /// Right side: 0 all · 1 without battery % · 2 without volume · 3 without network.
+        /// </summary>
+        public void ApplyLevel(int level)
+        {
+            _level = level;
+            AppSettings s = _c.Settings;
+            if (IsLeft)
+            {
+                _date.Visibility = level == 0 && s.ShowDate ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
+            _pct.Visibility = level == 0 && s.ShowBatteryPercent && !string.IsNullOrEmpty(_pct.Text) ? Visibility.Visible : Visibility.Collapsed;
+            _volItem.Visibility = level >= 2 ? Visibility.Collapsed : Visibility.Visible;
+            _netItem.Visibility = level >= 3 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        /// <summary>Preview rendering: takes the content out of its (never shown) window.</summary>
+        public FrameworkElement DetachVisual(double heightDip)
+        {
+            Content = null;
+            _root.Height = heightDip;
+            return _root;
+        }
+    }
+
+    /// <summary>
+    /// The faint frosted strip behind one display's bar. It is click-through (WS_EX_TRANSPARENT and not hit-testable),
+    /// sits under TopLeaf's own groups and under the centre islands, and is hidden when the tint is set to none.
+    /// </summary>
+    internal sealed class BackdropWindow : TopWindow
+    {
+        private readonly Border _b = new Border { IsHitTestVisible = false };
+        private ResourceDictionary _tone;
+
+        public BackdropWindow(DisplayInfo d)
+        {
+            Title = "TopLeaf|backdrop|" + d.Name;
+            IsHitTestVisible = false;
+            _b.SetResourceReference(Border.BackgroundProperty, "BarTint");
+            Content = _b;
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            int ex = Native.GetWindowLong(Hwnd, Native.GWL_EXSTYLE);
+            Native.SetWindowLong(Hwnd, Native.GWL_EXSTYLE, ex | 0x20 /* WS_EX_TRANSPARENT: mouse passes through */);
+        }
+
+        public void ApplyTone(ResourceDictionary tone)
+        {
+            if (_tone != null) Resources.MergedDictionaries.Remove(_tone);
+            _tone = tone;
+            Resources.MergedDictionaries.Add(tone);
+        }
+    }
+
+    /// <summary>Everything TopLeaf shows on one display: the frost strip, two groups and (optionally) the reserved strip.</summary>
+    internal sealed class DisplayBar
+    {
+        private readonly Controller _c;
+        public DisplayInfo Display;
+        public readonly CapsuleWindow Left, Right;
+        public readonly BackdropWindow Backdrop;
+        private AppBar _appBar;
+        private int _reservedFor = -1;
+        private PxRect _reservedMonitor;
+        private string _toneKey;
+        public PxRect Band { get; private set; }
+        public PxRect? Exclusion { get; private set; }
+        public ClusterPlan Plan { get; private set; }
+        public bool HiddenForFullscreen { get; private set; }
+        public bool DarkText { get; private set; }
+        public bool Halo { get; private set; }
+        public double ShiftDip { get; private set; }
+        public bool AppBarFullscreen { get { return _appBar != null && _appBar.FullscreenApp; } }
+
+        public DisplayBar(Controller c, DisplayInfo d)
+        {
+            _c = c; Display = d;
+            Backdrop = new BackdropWindow(d);
+            Left = new CapsuleWindow(c, this, true);
+            Right = new CapsuleWindow(c, this, false);
+            Backdrop.EnsureHandle();
+            Left.EnsureHandle();
+            Right.EnsureHandle();
+            UpdateTone(true);
+        }
+
+        public bool Reserving { get { return _appBar != null && _appBar.Registered; } }
+        public PxRect Reserved { get { return _appBar == null ? new PxRect() : _appBar.Reserved; } }
+
+        public void HoverChanged()
+        {
+            if (_c.Settings.AutoCollapse) _c.LayoutSoon();
+        }
+
+        /// <summary>Picks dark or light text for this display (Auto follows its wallpaper) and applies the colours.</summary>
+        public void UpdateTone(bool force)
+        {
+            AppSettings s = _c.Settings;
+            bool dark;
+            double? lum = _c.FixedNow.HasValue ? (double?)null : Wallpaper.TopLuminance(Display);
+            if (s.Theme == "Light") dark = true;
+            else if (s.Theme == "Dark") dark = false;
+            else dark = lum.HasValue ? Theme.DarkTextFor(lum.Value, s.BarTint) : Theme.SystemPrefersLight();
+            // unknown wallpaper (slideshow, solid colour we couldn't read): be safe and add the halo
+            bool halo = lum.HasValue ? TopLeafTone.NeedsHalo(lum.Value, s.BarTint, dark) : !_c.FixedNow.HasValue;
+            string key = dark + "|" + halo + "|" + s.BarTint.ToString("0.000", CultureInfo.InvariantCulture);
+            if (!force && key == _toneKey) return;
+            _toneKey = key;
+            DarkText = dark;
+            Halo = halo;
+            ResourceDictionary tone = Theme.BarTone(dark, s.BarTint);
+            Backdrop.ApplyTone(tone);
+            Left.ApplyTone(tone, halo, dark);
+            Right.ApplyTone(tone, halo, dark);
+        }
+
+        /// <summary>Recomputes the reserved strip, exclusion and group rectangles. Cheap when nothing changed.</summary>
+        public void Layout(IslandScan scan, bool hideForFullscreen)
+        {
+            AppSettings s = _c.Settings;
+            DisplayPrefs prefs = s.For(Display.Key);
+            BarMetrics m = BarMetrics.For(s.BarSize);
+            int bandPx = DisplayLayout.ToPx(m.BandDip, Display.Scale);
+
+            if (prefs.ReserveSpace)
+            {
+                if (_appBar == null) { _appBar = new AppBar(Left.Hwnd); _appBar.PositionChanged += () => _c.ReserveSoon(this); }
+                if (!_appBar.Registered || _reservedFor != bandPx || !Same(_reservedMonitor, Display.Bounds))
+                {
+                    _appBar.Reserve(Display.Bounds, bandPx);
+                    _reservedFor = bandPx; _reservedMonitor = Display.Bounds;
+                }
+            }
+            else ReleaseSpace();
+
+            PxRect band = BarLayout.Band(Display, m);
+            if (Reserving && !Reserved.IsEmpty && Reserved.T >= Display.Bounds.T && Reserved.B <= Display.Bounds.B) band = Reserved;
+            Band = band;
+            Exclusion = BarLayout.Exclusion(Display, band, scan.HeyClickyNotch, scan.ForestFocus, prefs.CenterHalfDip);
+            ShiftDip = BarLayout.IslandShiftDip(Display, band, m, scan.HeyClickyNotch, scan.ForestFocus);
+
+            bool collapsed = s.Minimal || (s.AutoCollapse && !Left.Hovered && !Right.Hovered);
+            int startL = collapsed ? 1 : 0, startR = collapsed ? 1 : 0;
+            int nL, nR;
+            Left.Refresh(); Right.Refresh();
+            List<double> wl = Left.MeasureLevels(startL, out nL);
+            List<double> wr = Right.MeasureLevels(startR, out nR);
+            ClusterPlan p = BarLayout.Plan(Display, m, band, Exclusion, wl, wr);
+            Plan = p;
+
+            HiddenForFullscreen = hideForFullscreen;
+            Left.SetVerticalShift(ShiftDip);
+            Right.SetVerticalShift(ShiftDip);
+            bool tint = s.BarTint > 0.005 && !hideForFullscreen;
+            if (tint) { Backdrop.SetPx(band, IntPtr.Zero); if (!Backdrop.IsVisible) Backdrop.ShowQuiet(); }
+            else if (Backdrop.IsVisible) Backdrop.Hide();
+            Place(Left, p.Left, p.LeftLevel < wl.Count ? startL + p.LeftLevel : -1, hideForFullscreen);
+            Place(Right, p.Right, p.RightLevel < wr.Count ? startR + p.RightLevel : -1, hideForFullscreen);
+        }
+
+        public void ReReserve()
+        {
+            if (_appBar == null || !_appBar.Registered) return;
+            PxRect before = _appBar.Reserved;
+            _appBar.Reserve(Display.Bounds, _reservedFor);
+            if (!Same(before, _appBar.Reserved)) _c.LayoutSoon();
+        }
+
+        private static bool Same(PxRect a, PxRect b) { return a.L == b.L && a.T == b.T && a.R == b.R && a.B == b.B; }
+
+        private void Place(CapsuleWindow w, PxRect r, int level, bool hide)
+        {
+            if (level < 0 || r.IsEmpty || hide)
+            {
+                if (w.IsVisible) w.Hide();
+                return;
+            }
+            w.ApplyLevel(level);
+            w.SetPx(r, IntPtr.Zero);
+            if (!w.IsVisible) w.ShowQuiet();
+        }
+
+        /// <summary>Groups go just beneath the islands; the frost strip goes beneath the groups.</summary>
+        public void Restack(IntPtr below)
+        {
+            if (Left.IsVisible) Left.Restack(below);
+            if (Right.IsVisible) Right.Restack(below);
+            if (Backdrop.IsVisible)
+            {
+                // Left is restacked first, then Right goes above it, so Left is the lower of the two.
+                IntPtr after = Left.IsVisible ? Left.Hwnd : Right.IsVisible ? Right.Hwnd : below;
+                Backdrop.Restack(after);
+            }
+        }
+
+        public void RefreshContent()
+        {
+            if (Left.IsVisible) Left.Refresh();
+            if (Right.IsVisible) Right.Refresh();
+        }
+
+        public void Disable()
+        {
+            ReleaseSpace();
+            HiddenForFullscreen = false;
+            if (Left.IsVisible) Left.Hide();
+            if (Right.IsVisible) Right.Hide();
+            if (Backdrop.IsVisible) Backdrop.Hide();
+        }
+
+        public void ReleaseSpace()
+        {
+            if (_appBar != null) _appBar.Release();
+            _reservedFor = -1;
+        }
+
+        public void Close()
+        {
+            ReleaseSpace();
+            if (_appBar != null) { _appBar.Dispose(); _appBar = null; }
+            try { Left.Close(); } catch { }
+            try { Right.Close(); } catch { }
+            try { Backdrop.Close(); } catch { }
+        }
+    }
+}

@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: CI only reads the repository. Pull requests (including from forks) run with this
+# read-only token and no secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build (Windows' built-in C# compiler) and unit tests
+        shell: powershell
+        run: .\build.ps1 -RunTests
+
+      - name: Privacy and secret audit
+        shell: powershell
+        run: .\tools\privacy-audit.ps1
+
+      - name: Installer test (per-user install, self-test, uninstall)
+        shell: powershell
+        run: .\tests\install-test.ps1
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TopLeaf-ci-${{ github.sha }}
+          path: |
+            dist/TopLeaf-Setup.exe
+            dist/TopLeaf.exe
+          retention-days: 14
