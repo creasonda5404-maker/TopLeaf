@@ -182,7 +182,7 @@ namespace TopLeaf.App
                 _wifi.Visibility = eth ? Visibility.Collapsed : Visibility.Visible;
                 _wifi.Disconnected = !n.Connected;
                 _wifi.NoInternet = n.Connected && n.Level != Connectivity.Internet;
-                _wifi.Lit = n.Bars.HasValue ? (int)Math.Ceiling(n.Bars.Value * 3 / 5.0) : 3;
+                _wifi.Lit = n.Bars.HasValue ? (int)Math.Ceiling(n.Bars.Value * 3.0 / 5.0) : 3;
                 _wifi.Stroke = Res("Text");
                 _wifi.Redraw();
                 _netItem.ToolTip = n.Description;

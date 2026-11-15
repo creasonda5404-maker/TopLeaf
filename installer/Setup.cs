@@ -461,7 +461,7 @@ namespace TopLeaf.Setup
         {
             if (error != null)
             {
-                StackPanel e = Page("Setup couldn't finish", error);
+                Page("Setup couldn't finish", error);
                 Button close = Ui.Btn("Close", true);
                 close.Click += (s, a) => Close();
                 SetButtons(close);

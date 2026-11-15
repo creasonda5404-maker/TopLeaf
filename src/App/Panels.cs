@@ -290,7 +290,7 @@ namespace TopLeaf.App
                 eth.Visibility = isEth ? Visibility.Visible : Visibility.Collapsed;
                 wifi.Visibility = isEth ? Visibility.Collapsed : Visibility.Visible;
                 wifi.Disconnected = !n.Connected; wifi.NoInternet = n.Connected && n.Level != Connectivity.Internet;
-                wifi.Lit = n.Bars.HasValue ? (int)Math.Ceiling(n.Bars.Value * 3 / 5.0) : 3;
+                wifi.Lit = n.Bars.HasValue ? (int)Math.Ceiling(n.Bars.Value * 3.0 / 5.0) : 3;
                 wifi.Stroke = (Brush)root.FindResource("Text");
                 wifi.Redraw();
                 eth.NoInternet = n.Level != Connectivity.Internet;

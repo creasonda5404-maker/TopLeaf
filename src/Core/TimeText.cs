@@ -64,7 +64,7 @@ namespace TopLeaf.Core
             var g = new DateTime[6, 7];
             for (int r = 0; r < 6; r++)
                 for (int col = 0; col < 7; col++)
-                    g[r, col] = start.AddDays(r * 7 + col);
+                    g[r, col] = start.AddDays((double)(r * 7 + col));
             return g;
         }
 

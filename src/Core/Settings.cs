@@ -69,11 +69,15 @@ namespace TopLeaf.Core
             if (Size != "Compact" && Size != "Roomy") Size = "Standard";
             if (NoBattery != "Hide") NoBattery = "Plug";
             if (BannerDisplay != "Primary") BannerDisplay = "Cursor";
-            if (double.IsNaN(Opacity) || Opacity < 0.55) Opacity = 0.55; if (Opacity > 1) Opacity = 1;
+            if (double.IsNaN(Opacity) || Opacity < 0.55) Opacity = 0.55;
+            if (Opacity > 1) Opacity = 1;
             if (SettingsVersion < 2) { BarTint = 0; SettingsVersion = CurrentVersion; } // earlier builds defaulted to a frost
-            if (double.IsNaN(BarTint) || BarTint < 0) BarTint = 0; if (BarTint > 0.8) BarTint = 0.8;
-            if (double.IsNaN(BannerSeconds) || BannerSeconds < 3) BannerSeconds = 3; if (BannerSeconds > 30) BannerSeconds = 30;
-            if (double.IsNaN(SoundVolume) || SoundVolume < 0) SoundVolume = 0; if (SoundVolume > 1) SoundVolume = 1;
+            if (double.IsNaN(BarTint) || BarTint < 0) BarTint = 0;
+            if (BarTint > 0.8) BarTint = 0.8;
+            if (double.IsNaN(BannerSeconds) || BannerSeconds < 3) BannerSeconds = 3;
+            if (BannerSeconds > 30) BannerSeconds = 30;
+            if (double.IsNaN(SoundVolume) || SoundVolume < 0) SoundVolume = 0;
+            if (SoundVolume > 1) SoundVolume = 1;
             if (Displays == null) Displays = new Dictionary<string, DisplayPrefs>();
             foreach (DisplayPrefs p in Displays.Values)
                 if (p != null && (double.IsNaN(p.CenterHalfDip) || p.CenterHalfDip < 0 || p.CenterHalfDip > 2000)) p.CenterHalfDip = 0;
