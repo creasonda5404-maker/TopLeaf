@@ -294,6 +294,7 @@ namespace TopLeaf.App
         public bool HiddenForFullscreen { get; private set; }
         public bool DarkText { get; private set; }
         public bool Halo { get; private set; }
+        public string VividInfo { get; private set; }
         public double ShiftDip { get; private set; }
         public bool AppBarFullscreen { get { return _appBar != null && _appBar.FullscreenApp; } }
 
@@ -321,6 +322,7 @@ namespace TopLeaf.App
         public void UpdateTone(bool force)
         {
             AppSettings s = _c.Settings;
+            if (s.Theme == "Vivid" && !_c.FixedNow.HasValue && UpdateVividTone(force)) return;
             bool dark;
             double? lum = _c.FixedNow.HasValue ? (double?)null : Wallpaper.TopLuminance(Display);
             if (s.Theme == "Light") dark = true;
@@ -337,6 +339,39 @@ namespace TopLeaf.App
             Backdrop.ApplyTone(tone);
             Left.ApplyTone(tone, halo, dark);
             Right.ApplyTone(tone, halo, dark);
+        }
+
+        /// <summary>Adaptive colour: each side reads the wallpaper colour right behind it and contrasts with it.</summary>
+        private bool UpdateVividTone(bool force)
+        {
+            double w = Math.Max(1, Display.Bounds.W);
+            Func<CapsuleWindow, double, double, double[]> span = (cw, d0, d1) =>
+                cw.IsVisible && cw.Px.W > 0 ? new[] { (cw.Px.L - Display.Bounds.L) / w, (cw.Px.R - Display.Bounds.L) / w } : new[] { d0, d1 };
+            double[] ls = span(Left, 0.0, 0.09), rs = span(Right, 0.9, 1.0);
+            // what is really on screen right beside each side (live wallpapers included), else the wallpaper file
+            int t = Band.T + 4, b = Math.Max(Band.T + 6, Band.B - 4), sx0 = Display.Bounds.L, sx1 = Display.Bounds.R;
+            int l0 = sx0 + (int)(ls[0] * w), l1 = sx0 + (int)(ls[1] * w), r0 = sx0 + (int)(rs[0] * w), r1 = sx0 + (int)(rs[1] * w);
+            System.Drawing.Color? lc = Wallpaper.ScreenColor(new[] { sx0, t, Math.Max(sx0, l0 - 2), b }, new[] { l1 + 6, t, Math.Min(sx1, l1 + 170), b });
+            System.Drawing.Color? rc = Wallpaper.ScreenColor(new[] { Math.Max(sx0, r0 - 170), t, r0 - 6, b }, new[] { Math.Min(sx1, r1 + 2), t, sx1, b });
+            if (!lc.HasValue) lc = Wallpaper.TopColor(Display, ls[0], ls[1]);
+            if (!rc.HasValue) rc = Wallpaper.TopColor(Display, rs[0], rs[1]);
+            VividInfo = "L=" + (lc.HasValue ? lc.Value.R + "," + lc.Value.G + "," + lc.Value.B : "?") + " R=" + (rc.HasValue ? rc.Value.R + "," + rc.Value.G + "," + rc.Value.B : "?");
+            if (!lc.HasValue || !rc.HasValue) return false;                     // unknown: fall back to Auto
+            double tint = _c.Settings.BarTint;
+            // coarse buckets so a moving wallpaper doesn't make the text flicker
+            Func<System.Drawing.Color, string> q = c => (c.R / 24) + "." + (c.G / 24) + "." + (c.B / 24);
+            string key = "vivid|" + q(lc.Value) + "|" + q(rc.Value) + "|" + tint.ToString("0.000", CultureInfo.InvariantCulture);
+            if (!force && key == _toneKey) return true;
+            _toneKey = key;
+            bool dl, hl, dr, hr;
+            ResourceDictionary lt = Theme.VividTone(lc.Value, tint, out dl, out hl);
+            ResourceDictionary rt = Theme.VividTone(rc.Value, tint, out dr, out hr);
+            DarkText = dl; Halo = hl || hr;
+            VividInfo += " darkL=" + dl + " darkR=" + dr;
+            Backdrop.ApplyTone(lt);
+            Left.ApplyTone(lt, hl, dl);
+            Right.ApplyTone(rt, hr, dr);
+            return true;
         }
 
         /// <summary>Recomputes the reserved strip, exclusion and group rectangles. Cheap when nothing changed.</summary>

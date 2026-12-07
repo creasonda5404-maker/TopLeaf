@@ -104,21 +104,23 @@ namespace TopLeaf.App
         }
 
         /// <summary>
-        /// Finds HeyClicky's notch window (title contains "Notch") and Forest Focus's island windows (title starts with
-        /// "Forest Focus|"). Only window rectangles are read; nothing in those apps is touched.
+        /// Finds HeyClicky's notch window (title contains "Notch"), Forest Focus's island windows (title starts with
+        /// "Forest Focus|") and Friday's island (Screen Guide, title starts with "Friday|"). Only window rectangles are
+        /// read; nothing in those apps is touched.
         /// </summary>
         public static IslandScan ScanIslands()
         {
             RefreshPids();
             var scan = new IslandScan { HeyClickyRunning = _heyPids.Count > 0, ForestFocusRunning = _ffPids.Count > 0 };
-            if (_heyPids.Count == 0 && _ffPids.Count == 0) return scan;
             Native.EnumWindows((h, l) =>
             {
                 uint pid;
                 Native.GetWindowThreadProcessId(h, out pid);
                 bool hey = _heyPids.Contains(pid), ff = _ffPids.Contains(pid);
-                if ((!hey && !ff) || !Native.IsWindowVisible(h)) return true;
+                if (!Native.IsWindowVisible(h)) return true;
                 string t = Native.Title(h);
+                bool friday = t.StartsWith("Friday|", StringComparison.Ordinal);
+                if (!hey && !ff && !friday) return true;
                 Native.RECT r;
                 if (!Native.GetWindowRect(h, out r)) return true;
                 var pr = new PxRect(r.Left, r.Top, r.Right, r.Bottom);
@@ -127,7 +129,7 @@ namespace TopLeaf.App
                 {
                     scan.HeyClickyNotch = pr; scan.HeyClickyHwnd = h;
                 }
-                else if (ff && t.StartsWith("Forest Focus|", StringComparison.Ordinal))
+                else if ((ff && t.StartsWith("Forest Focus|", StringComparison.Ordinal)) || friday)
                 {
                     scan.ForestFocus.Add(pr); scan.ForestFocusHwnds.Add(h);
                 }

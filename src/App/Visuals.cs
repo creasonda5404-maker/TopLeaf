@@ -29,7 +29,7 @@ namespace TopLeaf.App
 
         public static void Apply(ResourceDictionary r, string mode, double opacity)
         {
-            bool light = mode == "Light" || (mode == "System" && SystemPrefersLight());
+            bool light = mode == "Light" || ((mode == "System" || mode == "Vivid") && SystemPrefersLight());
             IsLight = light;
             Color capsule = light ? C("#F3F6F1") : C("#070A08");
             Color capsuleHover = light ? C("#FFFFFF") : C("#111813");
@@ -83,6 +83,82 @@ namespace TopLeaf.App
                 var t = new SolidColorBrush(WithAlpha(C("#0D1912"), Math.Min(0.85, tint + 0.12))); t.Freeze(); r["BarTint"] = t;
             }
             return r;
+        }
+
+        /// <summary>
+        /// "Adaptive colour": like Windows' inverted pointer, but colourful. The text takes the opposite hue of the
+        /// wallpaper right behind it (pink flowers -> deep green, blue sky -> warm cream-amber) and its lightness is pushed
+        /// until it reaches strong contrast (7:1, at least 4.5:1). Grey backgrounds get the leafy sage hue.
+        /// </summary>
+        public static ResourceDictionary VividTone(System.Drawing.Color bg, double tint, out bool darkText, out bool halo)
+        {
+            double br = bg.R / 255.0, bgG = bg.G / 255.0, bb = bg.B / 255.0;
+            double h, s, l; ToHsl(br, bgG, bb, out h, out s, out l);
+            double lumBg = RelLum(br, bgG, bb);
+            double hue = s < 0.12 ? 128 : (h + 180) % 360;               // complementary hue (sage when the background is grey)
+            darkText = Ratio(0.0, lumBg) >= Ratio(1.0, lumBg);           // whichever direction can reach more contrast
+            Color text = Reach(hue, 0.62, lumBg, darkText, 7.0);
+            Color muted = Reach(hue, 0.38, lumBg, darkText, 4.6);
+            Color accent = Reach((hue + 28) % 360, 0.7, lumBg, darkText, 4.6);
+            halo = Ratio(RelLum(text.R / 255.0, text.G / 255.0, text.B / 255.0), lumBg) < 7.0;
+            var r = new ResourceDictionary();
+            r["Text"] = Solid(text); r["Muted"] = Solid(muted); r["Sage"] = Solid(accent); r["Badge"] = Solid(accent);
+            if (darkText)
+            {
+                r["Gold"] = B("#86661A"); r["Warn"] = B("#9F5413"); r["Danger"] = B("#A3301C"); r["OnAccent"] = B("#FFFFFF");
+                r["HoverFill"] = B("#1A15241A"); r["HitFill"] = B("#01FFFFFF");
+                var t = new SolidColorBrush(WithAlpha(C("#F3F6EF"), tint)); t.Freeze(); r["BarTint"] = t;
+            }
+            else
+            {
+                r["Gold"] = B("#E3C98B"); r["Warn"] = B("#EDA15E"); r["Danger"] = B("#EE7A66"); r["OnAccent"] = B("#0A130D");
+                r["HoverFill"] = B("#24FFFFFF"); r["HitFill"] = B("#01000000");
+                var t = new SolidColorBrush(WithAlpha(C("#0D1912"), Math.Min(0.85, tint + 0.12))); t.Freeze(); r["BarTint"] = t;
+            }
+            return r;
+        }
+
+        private static SolidColorBrush Solid(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+        private static double Ratio(double l1, double l2) { return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05); }
+
+        /// <summary>Walk lightness away from the background until the contrast target is met (or the end of the range).</summary>
+        private static Color Reach(double hue, double sat, double lumBg, bool dark, double target)
+        {
+            Color best = dark ? Colors.Black : Colors.White;
+            for (int i = 0; i <= 40; i++)
+            {
+                double l = dark ? 0.5 - i * 0.0125 : 0.5 + i * 0.0125;
+                double r, g, b; FromHsl(hue, sat, l, out r, out g, out b);
+                best = Color.FromRgb((byte)Math.Round(r * 255), (byte)Math.Round(g * 255), (byte)Math.Round(b * 255));
+                if (Ratio(RelLum(r, g, b), lumBg) >= target) break;
+            }
+            return best;
+        }
+
+        private static double RelLum(double r, double g, double b)
+        {
+            Func<double, double> lin = v => v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        }
+
+        private static void ToHsl(double r, double g, double b, out double h, out double s, out double l)
+        {
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            l = (max + min) / 2; h = 0; s = 0;
+            if (max - min < 1e-6) return;
+            double d = max - min;
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            if (max == r) h = (g - b) / d + (g < b ? 6 : 0); else if (max == g) h = (b - r) / d + 2; else h = (r - g) / d + 4;
+            h *= 60;
+        }
+
+        private static void FromHsl(double h, double s, double l, out double r, out double g, out double b)
+        {
+            double c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs((h / 60) % 2 - 1)), m = l - c / 2;
+            double r1 = 0, g1 = 0, b1 = 0;
+            if (h < 60) { r1 = c; g1 = x; } else if (h < 120) { r1 = x; g1 = c; } else if (h < 180) { g1 = c; b1 = x; }
+            else if (h < 240) { g1 = x; b1 = c; } else if (h < 300) { r1 = x; b1 = c; } else { r1 = c; b1 = x; }
+            r = r1 + m; g = g1 + m; b = b1 + m;
         }
 
         /// <summary>Dark text when it contrasts better with the wallpaper luminance (WCAG contrast comparison).</summary>

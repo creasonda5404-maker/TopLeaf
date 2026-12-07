@@ -217,6 +217,7 @@ namespace TopLeaf.App
             bool volChanged = v.Available != Volume.Available || v.Muted != Volume.Muted || Math.Abs(v.Level - Volume.Level) > 0.004;
             Volume = v;
             if (_tick % 15 == 0) { Battery = PowerReader.Read(); BatteryChanged(); }
+            if (Settings.Theme == "Vivid" && _tick % 2 == 0) foreach (DisplayBar b in Bars) b.UpdateTone(false);   // live wallpapers move
             if (_tick % 30 == 0) ReadNet();
             if (sig != _scan.Signature() || fs != _fsDisplay || _tick % 5 == 0)
             {
@@ -500,7 +501,7 @@ namespace TopLeaf.App
                 foreach (DisplayBar b in Bars)
                 {
                     sb.AppendLine("display " + b.Display.Name + " bounds=" + b.Display.Bounds + " scale=" + b.Display.Scale + " primary=" + b.Display.Primary);
-                    sb.AppendLine("  band=" + b.Band + " reserved=" + (b.Reserving ? b.Reserved.ToString() : "-") + " exclusion=" + (b.Exclusion.HasValue ? b.Exclusion.Value.ToString() : "-") + " hiddenFs=" + b.HiddenForFullscreen + " darkText=" + b.DarkText + " halo=" + b.Halo + " tint=" + Settings.BarTint + " shift=" + b.ShiftDip + " backdrop=" + (b.Backdrop.IsVisible ? b.Backdrop.Px.ToString() : "hidden"));
+                    sb.AppendLine("  band=" + b.Band + " reserved=" + (b.Reserving ? b.Reserved.ToString() : "-") + " exclusion=" + (b.Exclusion.HasValue ? b.Exclusion.Value.ToString() : "-") + " hiddenFs=" + b.HiddenForFullscreen + " darkText=" + b.DarkText + " halo=" + b.Halo + " tint=" + Settings.BarTint + " shift=" + b.ShiftDip + " backdrop=" + (b.Backdrop.IsVisible ? b.Backdrop.Px.ToString() : "hidden") + " vivid=" + (b.VividInfo ?? "-"));
                     sb.AppendLine("  left=" + (b.Left.IsVisible ? b.Left.Px.ToString() : "hidden") + " lvl=" + (b.Plan == null ? -1 : b.Plan.LeftLevel)
                                 + " right=" + (b.Right.IsVisible ? b.Right.Px.ToString() : "hidden") + " lvl=" + (b.Plan == null ? -1 : b.Plan.RightLevel));
                 }
