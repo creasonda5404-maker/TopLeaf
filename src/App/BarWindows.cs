@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using TopLeaf.Core;
 
 namespace TopLeaf.App
@@ -27,6 +28,7 @@ namespace TopLeaf.App
         private readonly StackPanel _row;
         private readonly TranslateTransform _shift = new TranslateTransform();
         private ResourceDictionary _tone;
+        private System.Windows.Media.Effects.Effect _halo;
         // left
         private TextBlock _time, _date;
         // right
@@ -38,6 +40,10 @@ namespace TopLeaf.App
         private Border _badge;
         private int _level;
         public bool Hovered { get; private set; }
+        // Inverted look: the glyphs themselves turn invisible (still clickable) and a lens shaped like them shows the
+        // inverse of what is behind, per pixel
+        private bool _invertWanted, _inverted, _lensQueued;
+        private Lens _lens;
 
         public CapsuleWindow(Controller c, DisplayBar bar, bool left)
         {
@@ -53,6 +59,100 @@ namespace TopLeaf.App
             if (left) BuildLeft(); else BuildRight();
             _root.MouseEnter += (s, e) => { Hovered = true; _bar.HoverChanged(); };
             _root.MouseLeave += (s, e) => { Hovered = false; _hover.Background = Brushes.Transparent; _bar.HoverChanged(); };
+            SizeChanged += (s, e) => LensSoon();
+            LocationChanged += (s, e) => LensSoon();
+            IsVisibleChanged += (s, e) => LensSoon();
+            Closed += (s, e) => { if (_lens != null) { _lens.Dispose(); _lens = null; } };
+        }
+
+        /// <summary>Turns the Inverted look on or off for this side.</summary>
+        public void SetInvert(bool on)
+        {
+            if (_invertWanted == on) return;
+            _invertWanted = on;
+            LensSoon();
+        }
+
+        public bool Inverted { get { return _inverted; } }
+
+        private IEnumerable<UIElement> Glyphs()
+        {
+            if (IsLeft) return new UIElement[] { _time, _date };
+            return new UIElement[] { _netItem.Child, _vol, _battItem.Child, _bell };
+        }
+
+        private void LensSoon()
+        {
+            if (_lensQueued || (!_invertWanted && !_inverted)) return;
+            _lensQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(UpdateLens));
+        }
+
+        /// <summary>Reshapes the lens to the glyphs as they are drawn now (cheap: one small bitmap per change).</summary>
+        private void UpdateLens()
+        {
+            _lensQueued = false;
+            bool on = _invertWanted && IsVisible && Hwnd != IntPtr.Zero && !_c.FullscreenOn(_bar);
+            if (on && _lens == null) _lens = Lens.Create();
+            if (_lens == null) on = false;
+            List<int[]> runs = null;
+            Native.RECT r = new Native.RECT();
+            if (on)
+            {
+                runs = GlyphRuns(out r);
+                if (runs == null) on = false;
+            }
+            if (on != _inverted)
+            {
+                _inverted = on;
+                foreach (UIElement g in Glyphs()) g.Opacity = on ? 0 : 1;
+                _row.Effect = on ? null : _halo;
+            }
+            LensState = "want=" + _invertWanted + " vis=" + IsVisible + " fs=" + _c.FullscreenOn(_bar) + " lens=" + (_lens != null) + " runs=" + (runs == null ? -1 : runs.Count);
+            if (!on) { if (_lens != null) _lens.Hide(); return; }
+            _lens.Exclude(_c.OwnBarWindows());
+            _lens.Show(r, runs);
+            _bar.RestackLens(this);
+        }
+
+        public string LensState = "off";
+        public IntPtr LensHost { get { return _inverted && _lens != null ? _lens.Host : IntPtr.Zero; } }
+
+        /// <summary>The glyph pixels of this window, as horizontal runs {y, x0, x1} in window pixels; r = the window on screen.</summary>
+        private List<int[]> GlyphRuns(out Native.RECT r)
+        {
+            if (!Native.GetWindowRect(Hwnd, out r)) return null;
+            int w = r.Right - r.Left, h = r.Bottom - r.Top;
+            if (w < 2 || h < 2 || w > 8000 || h > 1000) return null;
+            _root.UpdateLayout();
+            DpiScale dpi = VisualTreeHelper.GetDpi(this);
+            var glyphs = new List<UIElement>(Glyphs());
+            System.Windows.Media.Effects.Effect fx = _row.Effect;
+            double badge = _badge != null ? _badge.Opacity : 1, hover = _hover.Opacity;
+            foreach (UIElement g in glyphs) g.Opacity = 1;
+            _row.Effect = null;
+            if (_badge != null) _badge.Opacity = 0;   // the unread badge keeps its own colours
+            _hover.Opacity = 0;
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96.0 * dpi.DpiScaleX, 96.0 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+            bmp.Render(_root);
+            foreach (UIElement g in glyphs) g.Opacity = _inverted ? 0 : 1;
+            _row.Effect = fx;
+            if (_badge != null) _badge.Opacity = badge;
+            _hover.Opacity = hover;
+            var px = new byte[w * h * 4];
+            bmp.CopyPixels(px, w * 4, 0);
+            var runs = new List<int[]>();
+            for (int y = 0; y < h; y++)
+            {
+                int start = -1, row = y * w * 4;
+                for (int x = 0; x <= w; x++)
+                {
+                    bool ink = x < w && px[row + x * 4 + 3] >= 90;
+                    if (ink && start < 0) start = x;
+                    else if (!ink && start >= 0) { runs.Add(new[] { y, start, x }); start = -1; }
+                }
+            }
+            return runs;
         }
 
         /// <summary>Per-display colours (dark text on light wallpaper or the reverse).</summary>
@@ -62,16 +162,23 @@ namespace TopLeaf.App
             _tone = tone;
             Resources.MergedDictionaries.Add(tone);
             // A soft glyph halo only when the wallpaper would make plain text hard to read; never a background box.
-            _row.Effect = halo ? new System.Windows.Media.Effects.DropShadowEffect
+            _halo = halo ? new System.Windows.Media.Effects.DropShadowEffect
             {
                 ShadowDepth = 0, BlurRadius = 6, Opacity = 0.55,
                 Color = darkText ? Colors.White : Colors.Black, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
             } : null;
+            _row.Effect = _inverted ? null : _halo;
             Refresh();
+            LensSoon();
         }
 
         /// <summary>Moves the content up/down (DIP) so it shares a centre line with the islands on this display.</summary>
-        public void SetVerticalShift(double dip) { _shift.Y = dip; _hover.RenderTransform = new TranslateTransform(0, dip); }
+        public void SetVerticalShift(double dip)
+        {
+            if (_shift.Y != dip) LensSoon();
+            _shift.Y = dip;
+            _hover.RenderTransform = new TranslateTransform(0, dip);
+        }
 
         private void BuildLeft()
         {
@@ -154,6 +261,7 @@ namespace TopLeaf.App
                 string d = TimeText.Date(now, cu);
                 if (_date.Text != d) _date.Text = d;
                 System.Windows.Automation.AutomationProperties.SetHelpText(_root, TimeText.LongDate(now, cu) + ", " + t);
+                LensSoon();
                 return;
             }
             BatteryView b = _c.Battery;
@@ -199,6 +307,7 @@ namespace TopLeaf.App
             _badge.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
             _badgeText.Text = unread > 9 ? "9+" : unread.ToString();
             _bell.Text = _c.Notes.DoNotDisturb ? "" : ""; // moon while Do Not Disturb is on
+            LensSoon();
             _bellItem.ToolTip = (_c.Notes.DoNotDisturb ? "Do not disturb · " : "") + (unread == 0 ? "No new notifications" : unread + " new notification" + (unread == 1 ? "" : "s"));
         }
 
@@ -224,6 +333,7 @@ namespace TopLeaf.App
         /// </summary>
         public void ApplyLevel(int level)
         {
+            if (_level != level) LensSoon();
             _level = level;
             AppSettings s = _c.Settings;
             if (IsLeft)
@@ -322,7 +432,7 @@ namespace TopLeaf.App
         public void UpdateTone(bool force)
         {
             AppSettings s = _c.Settings;
-            if (s.Theme == "Vivid" && !_c.FixedNow.HasValue && UpdateVividTone(force)) return;
+            if (s.Theme == "Vivid" && !_c.FixedNow.HasValue && UpdateVividTone(force)) { Left.SetInvert(false); Right.SetInvert(false); return; }
             bool dark;
             double? lum = _c.FixedNow.HasValue ? (double?)null : Wallpaper.TopLuminance(Display);
             if (s.Theme == "Light") dark = true;
@@ -330,15 +440,18 @@ namespace TopLeaf.App
             else dark = lum.HasValue ? Theme.DarkTextFor(lum.Value, s.BarTint) : Theme.SystemPrefersLight();
             // unknown wallpaper (slideshow, solid colour we couldn't read): be safe and add the halo
             bool halo = lum.HasValue ? TopLeafTone.NeedsHalo(lum.Value, s.BarTint, dark) : !_c.FixedNow.HasValue;
-            string key = dark + "|" + halo + "|" + s.BarTint.ToString("0.000", CultureInfo.InvariantCulture);
+            string key = s.Theme + "|" + dark + "|" + halo + "|" + s.BarTint.ToString("0.000", CultureInfo.InvariantCulture);
             if (!force && key == _toneKey) return;
             _toneKey = key;
             DarkText = dark;
             Halo = halo;
             ResourceDictionary tone = Theme.BarTone(dark, s.BarTint);
+            bool invert = s.Theme == "Invert" && !_c.FixedNow.HasValue;
             Backdrop.ApplyTone(tone);
-            Left.ApplyTone(tone, halo, dark);
-            Right.ApplyTone(tone, halo, dark);
+            Left.ApplyTone(tone, halo && !invert, dark);
+            Right.ApplyTone(tone, halo && !invert, dark);
+            Left.SetInvert(invert);
+            Right.SetInvert(invert);
         }
 
         /// <summary>Adaptive colour: each side reads the wallpaper colour right behind it and contrasts with it.</summary>
@@ -443,14 +556,32 @@ namespace TopLeaf.App
         /// <summary>Groups go just beneath the islands; the frost strip goes beneath the groups.</summary>
         public void Restack(IntPtr below)
         {
-            if (Left.IsVisible) Left.Restack(below);
-            if (Right.IsVisible) Right.Restack(below);
+            if (Left.IsVisible) Left.Restack(LensAbove(Left, below));
+            if (Right.IsVisible) Right.Restack(LensAbove(Right, below));
             if (Backdrop.IsVisible)
             {
                 // Left is restacked first, then Right goes above it, so Left is the lower of the two.
                 IntPtr after = Left.IsVisible ? Left.Hwnd : Right.IsVisible ? Right.Hwnd : below;
                 Backdrop.Restack(after);
             }
+        }
+
+        /// <summary>An inverted side's lens goes where the side would go, and the side right beneath it.</summary>
+        private static IntPtr LensAbove(CapsuleWindow w, IntPtr below)
+        {
+            IntPtr lens = w.LensHost;
+            if (lens == IntPtr.Zero) return below;
+            Native.SetWindowPos(lens, below == IntPtr.Zero ? Native.HWND_TOPMOST : below, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
+            return lens;
+        }
+
+        /// <summary>A lens that was just shown sits on top of everything; put its side right beneath it.</summary>
+        public void RestackLens(CapsuleWindow w)
+        {
+            IntPtr lens = w.LensHost;
+            if (lens != IntPtr.Zero && w.IsVisible) w.Restack(lens);
+            if (Backdrop.IsVisible) Backdrop.Restack(Left.IsVisible ? Left.Hwnd : Right.IsVisible ? Right.Hwnd : IntPtr.Zero);
         }
 
         public void RefreshContent()

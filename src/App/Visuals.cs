@@ -29,7 +29,7 @@ namespace TopLeaf.App
 
         public static void Apply(ResourceDictionary r, string mode, double opacity)
         {
-            bool light = mode == "Light" || ((mode == "System" || mode == "Vivid") && SystemPrefersLight());
+            bool light = mode == "Light" || ((mode == "System" || mode == "Vivid" || mode == "Invert") && SystemPrefersLight());
             IsLight = light;
             Color capsule = light ? C("#F3F6F1") : C("#070A08");
             Color capsuleHover = light ? C("#FFFFFF") : C("#111813");

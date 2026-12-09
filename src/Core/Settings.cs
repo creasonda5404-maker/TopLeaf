@@ -64,7 +64,7 @@ namespace TopLeaf.Core
 
         public void Normalize()
         {
-            if (Theme != "Dark" && Theme != "Light" && Theme != "Vivid") Theme = "System";
+            if (Theme != "Dark" && Theme != "Light" && Theme != "Vivid" && Theme != "Invert") Theme = "System";
             if (Motion != "Reduced" && Motion != "Full") Motion = "System";
             if (Size != "Compact" && Size != "Roomy") Size = "Standard";
             if (NoBattery != "Hide") NoBattery = "Plug";

@@ -182,6 +182,20 @@ namespace TopLeaf.App
             if (_panel != null && _panel.IsVisible) { if (_panel.Bar == null || _panel.Bar.HiddenForFullscreen || !Bars.Contains(_panel.Bar)) _panel.Dismiss(); else _panel.Resize(); }
         }
 
+        /// <summary>True while a fullscreen app or game covers this display (the Inverted look pauses then).</summary>
+        public bool FullscreenOn(DisplayBar b)
+        {
+            return _fsDisplay == b.Display.Name || b.AppBarFullscreen || QuietPolicy.IsExclusiveFullscreen(_quns);
+        }
+
+        /// <summary>Every TopLeaf bar window, for the inverted lenses to look through.</summary>
+        public List<IntPtr> OwnBarWindows()
+        {
+            var l = new List<IntPtr>();
+            foreach (DisplayBar b in Bars) { l.Add(b.Left.Hwnd); l.Add(b.Right.Hwnd); }
+            return l;
+        }
+
         private void Restack()
         {
             IntPtr below = Native.LowestInZOrder(_scan.AllHwnds());
@@ -494,14 +508,14 @@ namespace TopLeaf.App
             {
                 var sb = new StringBuilder();
                 sb.AppendLine("TopLeaf status");
-                sb.AppendLine("quns=" + _quns + " fullscreen=" + (_fsDisplay ?? "-") + " hidden=" + UserHidden);
+                sb.AppendLine("quns=" + _quns + " fullscreen=" + (_fsDisplay ?? "-") + " hidden=" + UserHidden + " lens=" + Lens.Info);
                 sb.AppendLine("battery=" + (Battery == null ? "-" : Battery.Kind + " " + Battery.Label));
                 sb.AppendLine("network=" + (Net == null ? "-" : Net.Kind + " " + Net.Level));
                 sb.AppendLine("heyclicky=" + (_scan.HeyClickyNotch.HasValue ? _scan.HeyClickyNotch.Value.ToString() : "-") + " forestfocus=" + string.Join(" ", _scan.ForestFocus.Select(r => r.ToString())));
                 foreach (DisplayBar b in Bars)
                 {
                     sb.AppendLine("display " + b.Display.Name + " bounds=" + b.Display.Bounds + " scale=" + b.Display.Scale + " primary=" + b.Display.Primary);
-                    sb.AppendLine("  band=" + b.Band + " reserved=" + (b.Reserving ? b.Reserved.ToString() : "-") + " exclusion=" + (b.Exclusion.HasValue ? b.Exclusion.Value.ToString() : "-") + " hiddenFs=" + b.HiddenForFullscreen + " darkText=" + b.DarkText + " halo=" + b.Halo + " tint=" + Settings.BarTint + " shift=" + b.ShiftDip + " backdrop=" + (b.Backdrop.IsVisible ? b.Backdrop.Px.ToString() : "hidden") + " vivid=" + (b.VividInfo ?? "-"));
+                    sb.AppendLine("  band=" + b.Band + " reserved=" + (b.Reserving ? b.Reserved.ToString() : "-") + " exclusion=" + (b.Exclusion.HasValue ? b.Exclusion.Value.ToString() : "-") + " hiddenFs=" + b.HiddenForFullscreen + " darkText=" + b.DarkText + " halo=" + b.Halo + " tint=" + Settings.BarTint + " shift=" + b.ShiftDip + " backdrop=" + (b.Backdrop.IsVisible ? b.Backdrop.Px.ToString() : "hidden") + " vivid=" + (b.VividInfo ?? "-") + " lensL=" + b.Left.LensState + " lensR=" + b.Right.LensState);
                     sb.AppendLine("  left=" + (b.Left.IsVisible ? b.Left.Px.ToString() : "hidden") + " lvl=" + (b.Plan == null ? -1 : b.Plan.LeftLevel)
                                 + " right=" + (b.Right.IsVisible ? b.Right.Px.ToString() : "hidden") + " lvl=" + (b.Plan == null ? -1 : b.Plan.RightLevel));
                 }

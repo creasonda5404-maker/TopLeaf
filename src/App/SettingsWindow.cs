@@ -123,7 +123,7 @@ namespace TopLeaf.App
             Section("Appearance", "");
             g = Group();
             Row(g, "Bar text", "Auto picks dark or light text per display to suit its wallpaper.",
-                Choice(new[] { "System", "Vivid", "Light", "Dark" }, new[] { "Auto", "Adaptive color", "Dark text", "Light text" }, S.Theme, v => { S.Theme = v; Changed(); }));
+                Choice(new[] { "System", "Vivid", "Invert", "Light", "Dark" }, new[] { "Auto", "Adaptive color", "Inverted", "Dark text", "Light text" }, S.Theme, v => { S.Theme = v; Changed(); }));
             Row(g, "Bar height", null, Choice(new[] { "Compact", "Standard", "Roomy" }, new[] { "Slim", "Standard", "Roomy" }, S.Size, v => { S.Size = v; Changed(); }));
             Row(g, "Background tint (optional)", "Off by default: the bar is fully transparent and your wallpaper shows through. Slide right only if you want a faint tint.", SliderFor(0, 80, S.BarTint * 100, v => { S.BarTint = v / 100; Changed(); }, "Background tint"));
             Row(g, "Minimal mode", "Time only on the left; fewer icons on the right.", Ui.Switch(S.Minimal, v => { S.Minimal = v; Changed(); }, "Minimal mode"));
