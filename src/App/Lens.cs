@@ -45,9 +45,19 @@ namespace TopLeaf.App
             t.v[0] = 1; t.v[4] = 1; t.v[8] = 1;
             MagSetWindowTransform(mag, ref t);
             var e = new MAGCOLOREFFECT { v = new float[25] };
-            // out = 1 - in for red, green and blue; alpha unchanged
-            e.v[0] = -1; e.v[6] = -1; e.v[12] = -1; e.v[18] = 1;
-            e.v[20] = 1; e.v[21] = 1; e.v[22] = 1; e.v[24] = 1;
+            // A pushed inverse: plain 1 - in turns a mid-tone wallpaper (pink, sky, skin) into an equally mid-tone, washed-out
+            // colour. Each channel is inverted with extra contrast (S) and then the whole colour is pushed away from the
+            // brightness behind it (K): out = A - S*in - K*luma(in), clamped. Light behind gives near-black, dark gives
+            // near-white, a colour gives its deep (or bright) complement; only a dead-grey 50% background stays grey.
+            // Row = input channel, column = output channel, row 4 = constant.
+            const float S = 1.6f, K = 3f, A = 0.5f + 0.5f * S + 0.5f * K;
+            float[] luma = { 0.2126f, 0.7152f, 0.0722f };
+            for (int i = 0; i < 3; i++)
+            {
+                for (int o = 0; o < 3; o++) e.v[i * 5 + o] = -K * luma[i] - (i == o ? S : 0f);
+                e.v[20 + i] = A;
+            }
+            e.v[18] = 1; e.v[24] = 1;
             MagSetColorEffect(mag, ref e);
             var l = new Lens(host, mag);
             All.Add(l);
