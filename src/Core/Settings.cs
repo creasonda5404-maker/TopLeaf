@@ -131,9 +131,12 @@ namespace TopLeaf.Core
             {
                 if (!File.Exists(path)) return null;
                 byte[] bytes = File.ReadAllBytes(path);
-                if (bytes.Length == 0) return null;
+                // a file hand-edited in Notepad or saved by Windows PowerShell 5.1 starts with a UTF-8 byte order mark,
+                // which the serializer rejects (the app would silently fall back to the backup): skip it
+                int skip = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+                if (bytes.Length == skip) return null;
                 var ser = new DataContractJsonSerializer(typeof(T), Opts());
-                using (var ms = new MemoryStream(bytes)) return (T)ser.ReadObject(ms);
+                using (var ms = new MemoryStream(bytes, skip, bytes.Length - skip)) return (T)ser.ReadObject(ms);
             }
             catch { return null; }
         }

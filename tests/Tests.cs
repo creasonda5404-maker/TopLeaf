@@ -479,6 +479,9 @@ internal static class Tests
             File.WriteAllText(path, "{\"Use24h\":true}");
             var partial = JsonStore.Load<AppSettings>(path);
             Check("missing fields get defaults", partial.Use24h && partial.ShowDate && partial.Banners && partial.Displays != null);
+            File.WriteAllText(path, "{\"Theme\":\"Invert\"}", new System.Text.UTF8Encoding(true));
+            var bom = JsonStore.Load<AppSettings>(path);
+            Check("file with a UTF-8 BOM (Notepad, PowerShell 5.1) is read, not swapped for the backup", bom != null && bom.Theme == "Invert");
             var bad = new AppSettings { Opacity = 7, BannerSeconds = -3, Theme = "Neon", Size = "Huge" };
             bad.Normalize();
             Check("out-of-range values clamped", bad.Opacity == 1 && bad.BannerSeconds == 3 && bad.Theme == "System" && bad.Size == "Standard");
